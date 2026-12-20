@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#172b20">
+<title>Rettet Tiere für Eier</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#14251c;color:#fff;font-family:Arial,sans-serif;touch-action:none}
+#game{display:block;width:100vw;height:100vh;background:#7cc65c}
+#hud{position:fixed;inset:8px 8px auto 8px;display:flex;justify-content:space-between;gap:6px;pointer-events:none;flex-wrap:wrap}
+.pill{background:#17251fe8;border:2px solid #ffffff35;border-radius:12px;padding:7px 10px;font-weight:800;font-size:13px;text-shadow:1px 2px #0008}
+#bottom{position:fixed;bottom:10px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:end;gap:8px}
+button{border:2px solid #ffffff55;border-radius:12px;background:#243c2c;color:white;font-weight:800;padding:11px 13px;font-size:13px;box-shadow:0 3px #101b14;touch-action: manipulation}
+button:active{transform:translateY(2px);box-shadow:0 1px #101b14}
+#hint{position:fixed;top:58px;left:50%;transform:translateX(-50%);background:#14251ddd;border-radius:10px;padding:7px 12px;font-size:12px;text-align:center;max-width:90%;pointer-events:none}
+#panel{position:fixed;display:none;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,92vw);max-height:80vh;overflow:auto;background:#18291ff5;border:3px solid #a7df75;border-radius:18px;padding:16px;box-shadow:0 10px 40px #0009}
+#panel h2{margin:0 0 10px}#panel button{width:100%;margin:5px 0}
+#toast{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);background:#14251feF;padding:9px 14px;border-radius:12px;font-weight:bold;display:none;text-align:center}
+.small{font-size:11px;color:#d9ebd2;line-height:1.4}
+</style></head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="pill">🐾 RETTETIERE FÜR EIER</div>
+ <div class="pill" id="stats">⚡ Speed 0 · 🪙 0</div>
+ <div class="pill" id="zone">🌳 Grüner Wald</div>
+</div>
+<div id="hint">Stell dich aufs Laufband zum automatischen Training · Wische zum Laufen</div>
+<div id="bottom">
+ <button id="train">🏃 TRAINING</button>
+ <button id="pets">🥚 TIERE</button>
+ <button id="shop">🛒 SHOP</button>
+ <button id="admin">👑 ADMIN</button>
+</div>
+<div id="panel"></div><div id="toast"></div>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+let W=0,H=0,dpr=1;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+let player={x:0,y:0},speed=0,money=0,train=false,zone=0,belt=1,trail=1,pets=[],eggs=[],monsters=[],last=0,toastTimer;
+const zones=[
+{name:'Grüner Wald',rank:'Gewöhnlich',need:0,color:'#6dbb55',pet:'Baby-Hase',income:2},
+{name:'Verzauberter Wald',rank:'Ungewöhnlich',need:50,color:'#4b9b74',pet:'Baby-Fuchs',income:5},
+{name:'Drachengebirge',rank:'Episch',need:180,color:'#8b8b65',pet:'Baby-Bär',income:12},
+{name:'Magisches Königreich',rank:'Mythisch',need:500,color:'#7660a8',pet:'Baby-Reh',income:30},
+{name:'Schattenwelt',rank:'Secret',need:1200,color:'#45415e',pet:'Schatten-Katze',income:75},
+{name:'Himmelswelt',rank:'Divine',need:3000,color:'#8bb8d8',pet:'Himmels-Löwe',income:180},
+{name:'Ewige Dimension',rank:'Eternal',need:8000,color:'#6650a0',pet:'Eternal-Drache',income:500}
+];
+let camera={x:0,y:0},drag=null,dir={x:0,y:0};
+function say(t){let el=document.getElementById('toast');el.textContent=t;el.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display='none',1900)}
+function updateHud(){document.getElementById('stats').textContent=`⚡ Speed ${Math.floor(speed)} · 🪙 ${Math.floor(money)}`;document.getElementById('zone').textContent='🌍 '+zones[zone].name}
+function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(x,y,w,h)}
+function block(x,y,w,h,col,edge='#0003'){rect(x,y,w,h,col);ctx.strokeStyle=edge;ctx.lineWidth=2;ctx.strokeRect(x,y,w,h)}
+function drawTree(x,y,s){rect(x-5*s,y,10*s,25*s,'#76502c');block(x-18*s,y-27*s,36*s,31*s,'#2d8d45');block(x-13*s,y-42*s,26*s,20*s,'#43a94f')}
+function drawAvatar(x,y,scale=1,color='#2e79cf'){
+ // blocky toy-like player
+ ctx.fillStyle='#0003';ctx.fillRect(x-13*scale,y+24*scale,28*scale,5*scale);
+ block(x-11*scale,y-2*scale,9*scale,25*scale,'#263b9b');
+ block(x+2*scale,y-2*scale,9*scale,25*scale,'#263b9b');
+ block(x-15*scale,y-25*scale,30*scale,25*scale,color);
+ block(x-12*scale,y-49*scale,24*scale,23*scale,'#f0bd8a');
+ rect(x-7*scale,y-41*scale,3*scale,3*scale,'#222');rect(x+5*scale,y-41*scale,3*scale,3*scale,'#222');
+ block(x-20*scale,y-24*scale,6*scale,22*scale,'#f0bd8a');block(x+14*scale,y-24*scale,6*scale,22*scale,'#f0bd8a');
+}
+function drawPet(x,y,color='#e7e0b0'){block(x-10,y-12,20,18,color);block(x-8,y-22,16,12,color);rect(x-4,y-17,3,3,'#222');rect(x+3,y-17,3,3,'#222')}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ const bg=zones[zone].color;rect(0,0,W,H,bg);
+ // stylized blocky ground tiles
+ for(let y=70;y<H+60;y+=58)for(let x=((Math.floor(y/58)%2)*-35);x<W+40;x+=70){ctx.strokeStyle='#ffffff12';ctx.strokeRect(x,y,70,58)}
+ // distant block trees
+ for(let i=0;i<17;i++){let x=(i*137+31)%W,y=105+(i*79)%(Math.max(120,H-170));drawTree(x,y,.8)}
+ // path
+ ctx.fillStyle='#b89a65';ctx.beginPath();ctx.moveTo(W*.25,95);ctx.lineTo(W*.75,95);ctx.lineTo(W*.93,H);ctx.lineTo(W*.07,H);ctx.closePath();ctx.fill();
+ // treadmill area at left
+ block(18,H*.48,Math.min(145,W*.31),83,'#45545a');block(25,H*.48+8,Math.min(130,W*.28),60,'#232e32');
+ for(let i=0;i<5;i++){block(30+i*22,H*.48+14,12,48,'#9aa7a9')}
+ ctx.fillStyle='white';ctx.font='bold 12px Arial';ctx.fillText('SPEED TRAINING',25,H*.48-7);
+ // base
+ block(W*.68,H*.38,Math.min(150,W*.27),H*.22,'#d7c18a');block(W*.70,H*.33,Math.min(112,W*.20),35,'#9a6540');
+ ctx.fillStyle='#fff';ctx.fillText('DEINE BASIS',W*.70,H*.33-8);
+ for(let i=0;i<Math.min(pets.length,4);i++)drawPet(W*.72+(i%2)*40,H*.46+Math.floor(i/2)*45);
+ // zone gate ahead
+ block(W*.42,100,W*.16,17,'#f4d45d');ctx.fillStyle='#263';ctx.font='bold 11px Arial';ctx.fillText('ZONEN-TOR',W*.43,95);
+ // collectibles
+ for(const e of eggs){drawPet(e.x,e.y,e.color);ctx.fillStyle='#fff';ctx.font='10px Arial';ctx.fillText('🥚',e.x-8,e.y-25)}
+ monsters.forEach(m=>{block(m.x-15,m.y-22,30,30,'#9b3b4b');block(m.x-11,m.y-35,22,15,'#bd5961');rect(m.x-6,m.y-28,4,4,'#fff');rect(m.x+4,m.y-28,4,4,'#fff')});
+ drawAvatar(W*.50+player.x,H*.72+player.y,1);
+ ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.fillText('DU',W*.50+player.x-9,H*.72+player.y+42);
+}
+function tick(t){let dt=Math.min((t-last)/1000||0,.05);last=t;
+ if(train){speed+=belt*dt*4;money+=0.12*dt}
+ // income
+ pets.forEach(p=>money+=p.income*dt);
+ // monster movement toward player in simple demo
+ monsters.forEach(m=>{let dx=(W*.5+player.x)-m.x,dy=(H*.72+player.y)-m.y,d=Math.hypot(dx,dy)||1;m.x+=dx/d*(22+zone*9)*dt;m.y+=dy/d*(22+zone*9)*dt});
+ player.x+=dir.x*(90+speed*.25)*dt;player.y+=dir.y*(90+speed*.25)*dt;
+ player.x=Math.max(-W*.34,Math.min(W*.34,player.x));player.y=Math.max(-H*.25,Math.min(H*.20,player.y));
+ // eggs hatch
+ eggs=eggs.filter(e=>{e.time-=dt;if(e.time<=0){pets.push({name:e.name,income:e.income});say('🥚 Geschlüpft: '+e.name+'!');return false}return true});
+ updateHud();draw();requestAnimationFrame(tick)}
+requestAnimationFrame(tick);
+function openPanel(title,body){let p=document.getElementById('panel');p.innerHTML=`<h2>${title}</h2>${body}<button id="close">Schließen</button>`;p.style.display='block';p.querySelector('#close').onclick=()=>p.style.display='none'}
+function trainToggle(){train=!train;document.getElementById('train').textContent=train?'⏸ TRAINING':'🏃 TRAINING';say(train?'Training gestartet!':'Training pausiert.')}
+document.getElementById('train').onclick=trainToggle;
+document.getElementById('pets').onclick=()=>openPanel('🐾 Deine Tiere',pets.length?pets.map(p=>`<p>${p.name} · +${p.income} Münzen/Sek.</p>`).join(''):'<p>Noch keine Tiere. Rette eines in einer Zone!</p>');
+document.getElementById('shop').onclick=()=>openPanel('🛒 Shop',`<p>Speed: ${Math.floor(speed)} · Geld: ${Math.floor(money)}</p><button id="b1">Laufband verbessern · 50 Münzen</button><button id="b2">Spur verbessern · 100 Münzen</button><p class="small">Demo-Preise. Upgrades steigern dein Training.</p>`);
+document.getElementById('admin').onclick=()=>openPanel('👑 Erfinder-Panel',`<p class="small">Nur lokale Demo-Funktionen. In der fertigen Online-Version werden Adminrechte sicher auf dem Server geprüft.</p><button id="a1">+1.000 Geld</button><button id="a2">+500 Speed</button><button id="a3">Baby-Tier spawnen</button>`);
+document.addEventListener('click',e=>{
+ if(e.target.id==='b1'){if(money>=50){money-=50;belt++;say('Laufband verbessert!')}else say('Nicht genug Geld!');}
+ if(e.target.id==='b2'){if(money>=100){money-=100;trail++;belt+=.5;say('Spur verbessert!')}else say('Nicht genug Geld!');}
+ if(e.target.id==='a1'){money+=1000;say('1.000 Geld erhalten!')}
+ if(e.target.id==='a2'){speed+=500;say('500 Speed erhalten!')}
+ if(e.target.id==='a3'){pets.push({name:'Baby-Hase',income:2});say('Baby-Hase gespawnt!')}
+});
+function attemptZone(){let next=zone+1;if(next<zones.length&&speed>=zones[next].need){zone=next;player.x=0;player.y=0;monsters.push({x:W*.18,y:H*.35});say('Neue Zone freigeschaltet: '+zones[zone].name)}else if(next<zones.length)say('Du brauchst '+zones[next].need+' Speed für '+zones[next].name);else say('Du bist in der letzten Zone!')}
+function rescue(){let z=zones[zone];eggs.push({x:W*.5+(Math.random()-.5)*100,y:H*.52+(Math.random()-.5)*50,time:5,name:z.pet,income:z.income,color:['#e8dfb2','#d58d55','#8d7258','#d8c6e8','#55516b','#f2d76c','#8d77d8'][zone]});say('Tier gerettet! Ein Ei schlüpft in 5 Sekunden.')}
+let sx=0,sy=0,st=0;
+c.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY;st=Date.now();c.setPointerCapture(e.pointerId)});
+c.addEventListener('pointerup',e=>{let dx=e.clientX-sx,dy=e.clientY-sy;if(Math.hypot(dx,dy)<22){if(sx>W*.3&&sy>H*.2)rescue();return}if(Math.abs(dx)>Math.abs(dy))dir.x=Math.sign(dx),dir.y=0;else dir.y=Math.sign(dy),dir.x=0;setTimeout(()=>{dir.x=0;dir.y=0},500);});
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')dir.x=-1;if(e.key==='ArrowRight')dir.x=1;if(e.key==='ArrowUp')dir.y=-1;if(e.key==='ArrowDown')dir.y=1;if(e.key===' '){trainToggle();}});
+document.addEventListener('keyup',()=>{dir.x=0;dir.y=0});
+setInterval(()=>{let next=zone+1;if(next<zones.length&&speed>=zones[next].need){zone=next;monsters.push({x:W*.15,y:H*.25});say('Neue Zone: '+zones[zone].name)}},1000);
+updateHud();
+</script></body></html>
